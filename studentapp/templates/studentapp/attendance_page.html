@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Automatic Attendance</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+
+<div class="container text-center mt-5">
+    <h2 class="text-primary">Automatic Face Attendance</h2>
+    <p class="text-muted">Stand in front of the camera</p>
+
+    <video id="video" autoplay muted class="border border-3 rounded"></video>
+
+    <div id="status-box" class="alert alert-info mt-4">
+        Waiting for face...
+    </div>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const statusBox = document.getElementById('status-box');
+let attendanceMarked = false;
+
+// Access webcam
+navigator.mediaDevices.getUserMedia({ video: true })
+    .then(stream => video.srcObject = stream)
+    .catch(err => statusBox.innerHTML = "Camera access denied!");
+
+// Capture frame every 3 seconds
+setInterval(async () => {
+    if (attendanceMarked) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+
+    const imageData = canvas.toDataURL('image/jpeg');
+
+    const response = await fetch('/student/mark_attendance/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCSRFToken() },
+        body: JSON.stringify({ image: imageData })
+    });
+
+    const data = await response.json();
+
+    if (data.matched) {
+        attendanceMarked = true;
+        statusBox.className = "alert alert-success mt-4";
+        statusBox.innerHTML = `✅ Attendance marked for <b>${data.name}</b> at ${data.time}`;
+    } else {
+        statusBox.className = "alert alert-warning mt-4";
+        statusBox.innerHTML = "Scanning face... please hold still.";
+    }
+
+}, 3000);
+
+function getCSRFToken() {
+    return document.cookie.split('; ').find(row => row.startsWith('csrftoken=')).split('=')[1];
+}
+</script>
+
+</body>
+</html>
