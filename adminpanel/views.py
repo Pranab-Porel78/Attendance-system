@@ -10,7 +10,14 @@ from django.http import HttpResponse
 import base64
 from django.core.files.base import ContentFile
 from deepface.DeepFace import represent
+from django.shortcuts import get_object_or_404
+from django.views.decorators.http import require_POST, require_GET
+import os
+import numpy as np
+from numpy.linalg import norm
 
+def l2_normalize(x):
+    return x / norm(x)
 
 def admin_login(request):
     if request.method == "POST":
@@ -34,13 +41,13 @@ def register_student(request):
         email = request.POST.get("email")
         department = request.POST.get("department")
         semester = request.POST.get("semester")
-
         # NEW: Webcam captured image (base64)
         webcam_image = request.POST.get("captured_image")
 
         # OLD: File upload fallback  
         uploaded_image = request.FILES.get("face_image")  
 
+        
         # prevent duplicate ID
         if Student.objects.filter(student_id=student_id).exists():
             messages.error(request, "Student ID already exists")
@@ -84,11 +91,27 @@ def register_student(request):
         # STEP 3: ENCODE FACE USING DEEPFACE
         # --------------------------------------------
         try:
-            import numpy as np
-            rep = represent(img_path=student.face_image.path, model_name="Facenet")
-            student.face_encoding = np.asarray(rep[0]["embedding"]).tobytes()
-            student.save()
+
+            if not student.face_image or not student.face_image.path:
+                raise ValueError("Face image not saved properly")
+            
+            rep = represent(img_path=student.face_image.path, 
+                            model_name="Facenet",
+                            detector_backend="retinaface",
+                            align=True,
+                            enforce_detection=True
+                            )
+            embedding = np.array(rep[0]["embedding"], dtype=np.float32)
+            print("✅ FACE ENCODED SUCCESSFULLY")
+            print("Embedding length:", len(embedding))
+            print("First 5 values:", embedding[:5])
+            # L2 normalize
+            embedding = embedding / norm(embedding)
+            student.face_encoding = embedding.tobytes()
+            student.save()                    
+            print("DEBUG: Face encoding saved for", student.name)
         except Exception as e:
+            print("❌ FACE ENCODING FAILED:", e)
             messages.error(request, f"Face encoding failed: {str(e)}")
 
         messages.success(request, f"Student {student.name} registered successfully!")
@@ -122,3 +145,31 @@ def attendance_report(request):
 
 def dashboard(request):
     return render(request, "adminpanel/dashboard.html")
+
+def student_list(request):
+    students = Student.objects.all()
+    return render(request, "adminpanel/student_list.html", {
+        "students": students
+    })
+
+
+
+@require_GET
+def delete_student(request, student_id):
+    student = get_object_or_404(Student, student_id=student_id)
+    
+    
+    try:
+        if student.face_image and os.path.isfile(student.face_image.path):
+               os.remove(student.face_image.path)
+    except:
+            pass
+    finally:
+    # Delete attendance records first
+        Attendance.objects.filter(student=student).delete()
+        # Delete student
+        student.delete()
+        messages.success(request, "Student deleted successfully!")
+    return redirect("student_list")
+
+

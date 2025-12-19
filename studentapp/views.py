@@ -1,12 +1,21 @@
 from django.shortcuts import render
 from django.views.decorators.csrf import csrf_exempt
 from django.http import JsonResponse
-import json, base64, cv2, numpy as np
+import json, base64, cv2
 from deepface import DeepFace
 from django.utils import timezone
 from adminpanel.models import Student
 from .models import Attendance
-import os
+from deepface.DeepFace import represent
+import numpy as np
+from scipy.spatial.distance import cosine
+
+from numpy.linalg import norm
+from scipy.spatial.distance import cosine
+
+def l2_normalize(x):
+    return x / norm(x)
+
 
 def attendance_page(request):
     """
@@ -17,56 +26,80 @@ def attendance_page(request):
 
 @csrf_exempt
 def mark_attendance(request):
-    """Handles automatic face recognition and marks attendance"""
     if request.method == "POST":
         data = json.loads(request.body)
-        img_data = data['image']
+        img_data = data["image"]
 
-        # Decode base64 image
-        header, encoded = img_data.split(',', 1)
-        img_bytes = base64.b64decode(encoded)
-        np_img = np.frombuffer(img_bytes, np.uint8)
-        frame = cv2.imdecode(np_img, cv2.IMREAD_COLOR)
+        header, encoded = img_data.split(",", 1)
+        frame = cv2.imdecode(
+            np.frombuffer(base64.b64decode(encoded), np.uint8),
+            cv2.IMREAD_COLOR
+        )
 
-        # Save temp image
-        temp_path = "temp.jpg"
+        frame = cv2.resize(frame, (640, 480))
+        frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+        temp_path = "temp_attendance.jpg"
         cv2.imwrite(temp_path, frame)
 
-        recognized_student = None
-
-        # Loop through students
-        for student in Student.objects.all():
-            if student.face_image:
-                db_img_path = student.face_image.path
-                try:
-                    result = DeepFace.verify(
-                        img1_path=temp_path,
-                        img2_path=db_img_path,
-                        enforce_detection=False,
-                        model_name="Facenet",
-                        distance_metric="cosine"
-                    )
-                    if result["verified"]:
-                        recognized_student = student
-                        break
-                except:
-                    continue
-
-        if recognized_student:
-            today = timezone.now().date()
-
-            attendance, created = Attendance.objects.get_or_create(
-                student=recognized_student,
-                date=today,
-                defaults={'status': 'Present'}
+        # STEP 1: Capture embedding
+        try:
+            rep = represent(
+                img_path=temp_path,
+                model_name="Facenet",
+                detector_backend="retinaface",
+                align=True,
+                enforce_detection=True
             )
+            captured_embedding = l2_normalize(
+                np.asarray(rep[0]["embedding"])
+            )
+        except Exception as e:
+            return JsonResponse({
+                "matched": False,
+                "message": "Face not detected clearly"
+            })
 
-            if created:
-                message = f"✅ Attendance marked for {recognized_student.name} at {timezone.now().strftime('%H:%M:%S')}"
-            else:
-                message = f"ℹ Attendance already marked today for {recognized_student.name}"
+        best_match = None
+        best_score = 1.0
+        print("DEBUG: Students with encoding =",Student.objects.exclude(face_encoding=None).count())
 
-            return JsonResponse({"matched": True, "message": message})
 
-    return JsonResponse({"matched": False, "message": "Face not recognized"})
+        # STEP 2: Compare with DB
+        for student in Student.objects.exclude(face_encoding__isnull=True):
+            db_embedding = l2_normalize(
+                np.frombuffer(student.face_encoding, dtype=np.float32)
+            )
+            distance = cosine(captured_embedding, db_embedding)
+            print("DEBUG: Comparing with:", student.name)
+            print("DEBUG: Distance:", distance)
+            if distance < best_score:
+                best_score = distance
+                best_match = student
 
+        print("BEST SCORE:", best_score)
+
+        # STEP 3: Threshold
+        THRESHOLD = 0.7
+
+        if best_match is None or best_score > THRESHOLD:
+            return JsonResponse({
+                "matched": False,
+                "score": round(best_score, 3),
+                "message": "Face not recognized"
+            })
+
+        # STEP 4: Mark attendance
+        today = timezone.now().date()
+        Attendance.objects.get_or_create(
+            student=best_match,
+            date=today,
+            defaults={"status": "Present"}
+        )
+
+        return JsonResponse({
+            "matched": True,
+            "name": best_match.name,
+            "score": round(best_score, 3),
+            "message": "Attendance marked successfully"
+        })
