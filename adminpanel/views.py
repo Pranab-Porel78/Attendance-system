@@ -18,6 +18,7 @@ from django.views.decorators.http import require_POST, require_GET
 import os
 import numpy as np
 from numpy.linalg import norm
+from django.contrib.auth.decorators import login_required
 
 def l2_normalize(x):
     return x / norm(x)
@@ -36,6 +37,12 @@ def admin_login(request):
             messages.error(request, "Invalid Username or Password")
 
     return render(request, "adminpanel/login.html")
+
+from django.contrib.auth import logout
+
+def admin_logout(request):
+    logout(request)
+    return redirect("admin_login")
 
 def register_student(request):
     if request.method == "POST":
@@ -182,8 +189,8 @@ def export_attendance_csv(request):
 
     return response
 
-
 from studentapp.utils import calculate_range_percentage
+@login_required(login_url="admin_login")
 def dashboard(request):
     today = timezone.localdate()
 

@@ -60,7 +60,8 @@
     <a href="/adminpanel/register-student/">Registration</a>
     <a href="/adminpanel/students/">Students List</a>
     <a href="/adminpanel/attendance-report/">Reports</a>
-    <a href="/adminpanel/login/">Logout</a>
+    <a href="{% url 'admin_logout' %}" onclick="return confirm('Are you sure you want to logout?')">Logout</a>
+
 </div>
 
 <!-- MAIN CONTENT -->

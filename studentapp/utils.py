@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from django.db.models import Count
 from .models import Attendance
 
@@ -13,8 +13,8 @@ SHIFTS = {
         "grace_minutes": 5
     },
     "SHIFT_2": {
-        "start": time(23, 0),
-        "end": time(23, 30),
+        "start": time(18, 0),
+        "end": time(18, 5),
         "grace_minutes": 5
     }
 }
@@ -94,6 +94,9 @@ def calculate_daily_percentage(student, target_date):
     """
     Percentage for ONE DAY only
     """
+
+    if not isinstance(target_date, date):
+        return 0
     attended_shifts = Attendance.objects.filter(
         student=student,
         date=target_date,
@@ -107,6 +110,12 @@ def calculate_range_percentage(student, start_date, end_date):
     """
     Percentage for DATE RANGE (dashboard filters)
     """
+    if not isinstance(start_date, date) or not isinstance(end_date, date):
+        return 0
+
+    if start_date > end_date:
+        return 0
+    
     total_days = (end_date - start_date).days + 1
     total_expected_shifts = total_days * TOTAL_SHIFTS_PER_DAY
 
