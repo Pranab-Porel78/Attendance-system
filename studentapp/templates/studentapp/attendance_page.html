@@ -10,6 +10,14 @@
 <div class="container text-center mt-5">
     <h2 class="text-primary">Automatic Face Attendance</h2>
     <p class="text-muted">Stand in front of the camera</p>
+    <div class="mb-3">
+    <label for="shift" class="form-label">Select Shift:</label>
+    <select id="shift" class="form-select">
+        <option value="">-- Select Shift --</option>
+        <option value="SHIFT_1">Shift 1 (10:00 - 13:00)</option>
+        <option value="SHIFT_2">Shift 2 (14:00 - 17:00)</option>
+    </select>
+    </div>
 
     <video id="video" autoplay muted class="border border-3 rounded"></video>
 
@@ -21,17 +29,34 @@
 <script>
 const video = document.getElementById('video');
 const statusBox = document.getElementById('status-box');
-let attendanceMarked = false;
 
-// Access webcam
+let processing = false;
+let completedShift = false; // 🔒 stop after exit
+
+// Open webcam
 navigator.mediaDevices.getUserMedia({ video: true })
     .then(stream => video.srcObject = stream)
-    .catch(err => statusBox.innerHTML = "Camera access denied!");
+    .catch(() => {
+        statusBox.className = "alert alert-danger mt-4";
+        statusBox.innerHTML = "❌ Camera access denied!";
+    });
 
-// Capture frame every 3 seconds
+// Capture every 3 seconds
 setInterval(async () => {
-    if (attendanceMarked) return;
 
+    if (processing || completedShift) return;
+
+    const selectedShift = document.getElementById("shift").value;
+
+    if (!selectedShift) {
+        statusBox.className = "alert alert-warning mt-4";
+        statusBox.innerHTML = "⚠️ Please select your shift first.";
+        return;
+    }
+
+    processing = true;
+
+    // Capture frame
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -39,27 +64,81 @@ setInterval(async () => {
 
     const imageData = canvas.toDataURL('image/jpeg');
 
-    const response = await fetch('/student/mark_attendance/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCSRFToken() },
-        body: JSON.stringify({ image: imageData })
-    });
+    try {
+        const response = await fetch('/student/mark_attendance/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCSRFToken()
+            },
+            body: JSON.stringify({
+                image: imageData,
+                shift: selectedShift
+            })
+        });
 
-    const data = await response.json();
+        const data = await response.json();
 
-    if (data.matched) {
-        attendanceMarked = true;
-        statusBox.className = "alert alert-success mt-4";
-        statusBox.innerHTML = `✅ Attendance marked for <b>${data.name}</b> at ${data.time}`;
-    } else {
-        statusBox.className = "alert alert-warning mt-4";
-        statusBox.innerHTML = "Scanning face... please hold still.";
+        /* =====================
+           SUCCESS
+        ===================== */
+        if (data.matched) {
+
+            // ENTRY
+            if (data.action === "entry") {
+                statusBox.className = "alert alert-success mt-4";
+                statusBox.innerHTML = `
+                    ✅ <b>Entry recorded successfully</b><br>
+                    Name: <b>${data.name}</b><br>
+                    Shift: <b>${data.shift}</b><br>
+                    Time: <b>${data.time}</b>
+                `;
+            }
+
+            // EXIT
+            else if (data.action === "exit") {
+                statusBox.className = "alert alert-info mt-4";
+                statusBox.innerHTML = `
+                    🚪 <b>Exit recorded</b><br>
+                    Name: <b>${data.name}</b><br>
+                    Shift: <b>${data.shift}</b><br>
+                    Final Status: <b>${data.status}</b>
+                `;
+
+                completedShift = true; // 🛑 stop scanning
+            }
+
+            // OTHER (already completed, etc.)
+            else {
+                statusBox.className = "alert alert-secondary mt-4";
+                statusBox.innerHTML = `ℹ️ ${data.message}`;
+            }
+
+        }
+
+        /* =====================
+           FAILURE
+        ===================== */
+        else {
+            statusBox.className = "alert alert-warning mt-4";
+            statusBox.innerHTML = `⚠️ ${data.message}`;
+        }
+
+    } catch (error) {
+        statusBox.className = "alert alert-danger mt-4";
+        statusBox.innerHTML = "❌ Server error. Please try again.";
     }
+
+    processing = false;
 
 }, 3000);
 
+// CSRF helper
 function getCSRFToken() {
-    return document.cookie.split('; ').find(row => row.startsWith('csrftoken=')).split('=')[1];
+    return document.cookie
+        .split('; ')
+        .find(row => row.startsWith('csrftoken='))
+        ?.split('=')[1];
 }
 </script>
 

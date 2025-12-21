@@ -8,30 +8,43 @@
 <div class="container mt-5">
     <h2 class="text-primary">Attendance Report</h2>
 
-    <a href="?export=1" class="btn btn-success mb-3">Download CSV</a>
-
     <table class="table table-bordered">
-        <thead>
-            <tr>
-                <th>Student ID</th>
-                <th>Name</th>
-                <th>Date</th>
-                <th>Time</th>
-                <th>Status</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for record in records %}
-            <tr>
-                <td>{{ record.student.student_id }}</td>
-                <td>{{ record.student.name }}</td>
-                <td>{{ record.date }}</td>
-                <td>{{ record.time }}</td>
-                <td>{{ record.status }}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
+    <thead class="table-dark">
+        <tr>
+            <th>Student ID</th>
+            <th>Name</th>
+            <th>Date</th>
+            <th>Shift</th>
+            <th>Entry Time</th>
+            <th>Exit Time</th>
+            <th>Status</th>
+            <th>Percentage</th>
+        </tr>
+    </thead>
+    <tbody>
+       {% for row in report %}
+        <tr>
+            <td>{{ row.student_id }}</td>
+            <td>{{ row.name }}</td>
+            <td>{{ row.date }}</td>
+            <td>{{ row.shift }}</td>
+            <td>{{ row.entry_time|default:"-" }}</td>
+            <td>{{ row.exit_time|default:"-" }}</td>
+            <td>{{ row.status }}</td>
+            <td>{{ row.percentage }}%</td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="8" class="text-center text-danger">
+                ❌ No attendance records found for today
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
     </table>
+    <a href="{% url 'export_attendance_csv' %}" class="btn btn-success">
+    Download CSV
+   </a>
 </div>
 </body>
 </html>

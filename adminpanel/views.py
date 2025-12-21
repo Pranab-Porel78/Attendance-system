@@ -1,12 +1,15 @@
 
+from collections import defaultdict
 import pandas as pd
 from django.shortcuts import render, redirect
 from django.contrib.auth import authenticate, login
 from django.contrib import messages
+from django.utils import timezone
+from datetime import date
+from studentapp.utils import calculate_daily_percentage
 from .models import Student
 from studentapp.models import Attendance
 from django.db.models import Count
-from django.http import HttpResponse
 import base64
 from django.core.files.base import ContentFile
 from deepface.DeepFace import represent
@@ -119,40 +122,136 @@ def register_student(request):
 
     return render(request, "adminpanel/register_student.html")
 
-
 def attendance_report(request):
-    # Fetch all attendance records
-    records = Attendance.objects.all().order_by('-date')
+    # OPTIONAL: remove date filter to see all records
+    today = timezone.localdate()   # ✅ FIXED
+    report = []
+    records = Attendance.objects.select_related("student").order_by(
+        "student__student_id", "date", "shift"
+    )
 
-    # Export CSV if requested
-    if 'export' in request.GET:
-        df = pd.DataFrame(list(records.values(
-            'student__student_id',
-            'student__name',
-            'date',
-            'time',
-            'status'
-        )))
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename=attendance_report.csv'
-        df.to_csv(path_or_buf=response, index=False)
-        return response
+    print("DEBUG Attendance QS:", records)
 
-    context = {
-        'records': records
-    }
-    return render(request, "adminpanel/attendance_report.html", context)
+    for att in records:
+        daily_percentage = calculate_daily_percentage(att.student, att.date)
 
+        report.append({
+            "student_id": att.student.student_id,
+            "name": att.student.name,
+            "date": att.date,
+            "shift": att.shift,
+            "entry_time": att.entry_time,
+            "exit_time": att.exit_time,
+            "status": att.status,
+            "percentage": daily_percentage
+        })
+
+    return render(
+        request,
+        "adminpanel/attendance_report.html",
+        {"report": report}
+    )
+from django.http import HttpResponse
+import csv
+
+def export_attendance_csv(request):
+    today = timezone.now().date()
+    records = Attendance.objects.select_related("student").filter(date=today)
+
+    response = HttpResponse(content_type="text/csv")
+    response["Content-Disposition"] = 'attachment; filename="attendance_report.csv"'
+
+    writer = csv.writer(response)
+    writer.writerow([
+        "Student ID", "Name", "Date", "Shift",
+        "Entry Time", "Exit Time", "Status", "Percentage"
+    ])
+
+    for att in records:
+        percentage = calculate_daily_percentage(att.student, att.date)
+        writer.writerow([
+            att.student.student_id,
+            att.student.name,
+            att.date,
+            att.shift,
+            att.entry_time,
+            att.exit_time,
+            att.status,
+            percentage
+        ])
+
+    return response
+
+
+from studentapp.utils import calculate_range_percentage
 def dashboard(request):
-    return render(request, "adminpanel/dashboard.html")
+    today = timezone.localdate()
+
+    # 1️⃣ Total students
+    total_students = Student.objects.count()
+
+    # 2️⃣ Students present today (at least one completed shift)
+    present_today = Attendance.objects.filter(
+        date=today,
+        status__in=["Present", "Late"]
+    ).values("student").distinct().count()
+
+    # 3️⃣ Absent today
+    absent_today = total_students - present_today
+
+    # 4️⃣ Attendance rate
+    attendance_rate = 0
+    if total_students > 0:
+        attendance_rate = round((present_today / total_students) * 100, 2)
+
+    # 5️⃣ Recent attendance (latest 10 records)
+    recent_attendance = Attendance.objects.select_related("student") \
+        .order_by("-date", "-entry_time")[:10]
+    
+    filtered_data = []
+
+    if request.GET.get("filter") == "1":
+        start_date = request.GET.get("start_date")
+        end_date = request.GET.get("end_date")
+        department = request.GET.get("department")
+        student_id = request.GET.get("student_id")
+
+        students = Student.objects.all()
+
+        if department:
+            students = students.filter(department=department)
+        if student_id:
+            students = students.filter(student_id=student_id)
+       
+
+        for student in students:
+            percentage = calculate_range_percentage(student,start_date,end_date)
+            filtered_data.append({
+                "student_id": student.student_id,
+                "name": student.name,
+                "department": student.department,
+                "percentage": percentage
+            })
+    departments = Student.objects.values_list(
+           "department", flat=True
+        ).distinct()
+    context = {
+        "total_students": total_students,
+        "present_today": present_today,
+        "absent_today": absent_today,
+        "attendance_rate": attendance_rate,
+        "recent_attendance": recent_attendance,
+        "filtered_data": filtered_data,
+        "departments": departments,
+    }
+    
+    return render(request, "adminpanel/dashboard.html",context)
 
 def student_list(request):
     students = Student.objects.all()
     return render(request, "adminpanel/student_list.html", {
         "students": students
     })
-
-
 
 @require_GET
 def delete_student(request, student_id):
@@ -171,5 +270,3 @@ def delete_student(request, student_id):
         student.delete()
         messages.success(request, "Student deleted successfully!")
     return redirect("student_list")
-
-

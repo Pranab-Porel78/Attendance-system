@@ -2,19 +2,145 @@
 <html>
 <head>
     <title>Admin Login</title>
+     <div class="hidden">
+
+ 
+    {% load static %}
+</div>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            height: 100vh;
+            font-family: Arial, sans-serif;
+
+            /* Background image */
+            background: url("{% static 'images/bg.jpg' %}") no-repeat center center/cover;
+
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Overlay for better readability */
+        .overlay {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+        }
+
+        .login-box {
+            position: relative;
+            width: 380px;
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 15px 40px rgba(0,0,0,0.4);
+            z-index: 1;
+        }
+
+        .login-box h2 {
+            text-align: center;
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .icon {
+            text-align: center;
+            font-size: 60px;
+            color: #ff5588;
+            margin-bottom: 15px;
+        }
+
+        .input-group {
+            position: relative;
+            margin-bottom: 20px;
+        }
+
+        .input-group i {
+            position: absolute;
+            top: 50%;
+            left: 10px;
+            transform: translateY(-50%);
+            color: #888;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 10px 10px 10px 35px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            outline: none;
+        }
+
+        .input-group input:focus {
+            border-color: #ff5588;
+        }
+
+        button {
+            width: 100%;
+            padding: 10px;
+            border: none;
+            background: #ff5588;
+            color: white;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #e04673;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        @media (max-width: 450px) {
+            .login-box {
+                width: 90%;
+            }
+        }
+    </style>
+
 </head>
 <body>
-    <h2>Admin Login</h2>
+   <div class="overlay"></div>
+   <div class="login-box">
+      <div class="icon">
+         <i class="fa-solid fa-user-shield"></i>
+      </div>
 
-    <form method="POST">
+      <h2>Admin Login</h2>
+
+      <form method="POST">
+        <div class="hidden">
         {% csrf_token %}
-        <input type="text" name="username" placeholder="Username" required><br><br>
-        <input type="password" name="password" placeholder="Password" required><br><br>
-        <button type="submit">Login</button>
-    </form>
+        </div>
+        <div class="input-group">
+            <i class="fa fa-user"></i>
+            <input type="text" name="username" placeholder="Username" required>
+        </div>
 
-    {% for message in messages %}
+        <div class="input-group">
+            <i class="fa fa-lock"></i>
+            <input type="password" name="password" placeholder="Password" required>
+        </div>
+
+        <button type="submit">Login</button>
+      </form>
+      {% for message in messages %}
         <p style="color:red">{{ message }}</p>
-    {% endfor %}
+      {% endfor %}
+    </div>
+
+    
 </body>
 </html>
